@@ -451,6 +451,73 @@
       font-size: 13px;
       padding: 16px 0;
     }
+
+    /* 匯入檔案區塊 */
+    .import-box {
+      background: var(--bg);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .import-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .import-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .import-formats {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .source-pill {
+      font-size: 12px;
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .import-status {
+      display: none;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .import-status.ok {
+      display: block;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #86efac;
+    }
+
+    .import-status.warn {
+      display: block;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+    }
+
+    .import-status.err {
+      display: block;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
   </style>
 </head>
 <body>
@@ -516,6 +583,7 @@
       <div id="panel-camera" class="hidden">
         <div class="camera-controls">
           <button type="button" class="btn-primary" id="btn-start-camera">▶ 開啟相機掃描</button>
+          <button type="button" class="hidden" id="btn-refocus-camera">🎯 重新對焦</button>
           <button type="button" class="btn-danger hidden" id="btn-stop-camera">■ 關閉相機</button>
         </div>
         <div id="reader">
@@ -532,7 +600,10 @@
     <!-- 模擬盤點清單 -->
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title">盤點清單明細</h2>
+        <div>
+          <h2 class="card-title">盤點清單明細</h2>
+          <div class="source-pill" id="list-source-label">目前清單：預設模擬清單（8 筆）</div>
+        </div>
         <div class="filter-group">
           <button type="button" class="btn-sm filter-btn active" data-filter="all">全部</button>
           <button type="button" class="btn-sm filter-btn" data-filter="checked">已盤點</button>
@@ -541,6 +612,27 @@
           <button type="button" class="btn-sm btn-danger" id="btn-reset">重置盤點</button>
         </div>
       </div>
+
+      <!-- 匯入待盤點清單檔案 -->
+      <div class="import-box">
+        <div class="import-row">
+          <div class="import-actions">
+            <input
+              type="file"
+              id="import-file-input"
+              class="hidden"
+              accept=".csv,.tsv,.txt,.log,.xlsx,.ods,.doc,.docx,.xml,.json"
+            />
+            <button type="button" class="btn-sm btn-primary" id="btn-import-file">📂 匯入盤點清單檔案</button>
+            <button type="button" class="btn-sm hidden" id="btn-restore-default">↩ 恢復預設模擬清單</button>
+          </div>
+          <span class="import-formats">
+            允許格式：.csv / .tsv / .txt / .log / .xlsx / .ods / .doc / .docx / .xml / .json
+          </span>
+        </div>
+        <div class="import-status" id="import-status"></div>
+      </div>
+
       <div class="inventory-list" id="inventory-list"></div>
     </section>
 
@@ -559,9 +651,13 @@
   <script>
     const STORAGE_KEY = "demo_inventory_records_v1";
     const LOG_STORAGE_KEY = "demo_inventory_logs_v1";
+    const ITEMS_STORAGE_KEY = "demo_inventory_items_v1";
+    const SOURCE_STORAGE_KEY = "demo_inventory_source_v1";
+
+    const ALLOWED_EXTENSIONS = ["csv", "tsv", "txt", "log", "xlsx", "ods", "doc", "docx", "xml", "json"];
 
     // 純虛構模擬盤點清單（與 mock-device-codes.html 對應）
-    const INITIAL_INVENTORY = [
+    const DEFAULT_INVENTORY = [
       { code: "EQ-2026-0001", name: "筆記型電腦 ThinkPad X1", location: "資訊室 A101", owner: "王小明" },
       { code: "EQ-2026-0002", name: "27吋 4K 顯示器", location: "資訊室 A102", owner: "王小明" },
       { code: "EQ-2026-0003", name: "雷射多功能事務機", location: "行政辦公室 B201", owner: "林美華" },
@@ -572,6 +668,11 @@
       { code: "EQ-2026-0008", name: "平板電腦 iPad Pro", location: "巡檢櫃檯 A105", owner: "林美華" }
     ];
 
+    let inventoryItems = loadJson(ITEMS_STORAGE_KEY, null);
+    if (!Array.isArray(inventoryItems) || inventoryItems.length === 0) {
+      inventoryItems = DEFAULT_INVENTORY.map((x) => ({ ...x }));
+    }
+    let inventorySource = loadJson(SOURCE_STORAGE_KEY, "預設模擬清單");
     let checkedMap = loadJson(STORAGE_KEY, {});
     let scanLogs = loadJson(LOG_STORAGE_KEY, []);
     let currentFilter = "all";
@@ -607,9 +708,20 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedMap));
         localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(scanLogs.slice(0, 50)));
+        localStorage.setItem(ITEMS_STORAGE_KEY, JSON.stringify(inventoryItems));
+        localStorage.setItem(SOURCE_STORAGE_KEY, JSON.stringify(inventorySource));
       } catch {
         // 忽略無痕模式儲存限制
       }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     function formatNow() {
@@ -666,7 +778,7 @@
       if (!code) return;
 
       const now = formatNow();
-      const matchedItem = INITIAL_INVENTORY.find((item) => item.code.toUpperCase() === code);
+      const matchedItem = inventoryItems.find((item) => item.code.toUpperCase() === code);
 
       if (!matchedItem) {
         playBeep("error");
@@ -721,8 +833,8 @@
     }
 
     function renderStats() {
-      const total = INITIAL_INVENTORY.length;
-      const done = INITIAL_INVENTORY.filter((item) => Boolean(checkedMap[item.code])).length;
+      const total = inventoryItems.length;
+      const done = inventoryItems.filter((item) => Boolean(checkedMap[item.code])).length;
       const todo = total - done;
       const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
@@ -730,11 +842,17 @@
       document.getElementById("stat-done").textContent = done;
       document.getElementById("stat-todo").textContent = todo;
       document.getElementById("progress-fill").style.width = `${pct}%`;
+
+      document.getElementById("list-source-label").textContent =
+        `目前清單：${inventorySource}（${total} 筆）`;
+      document
+        .getElementById("btn-restore-default")
+        .classList.toggle("hidden", inventorySource === "預設模擬清單");
     }
 
     function renderInventoryList() {
       const listEl = document.getElementById("inventory-list");
-      const filtered = INITIAL_INVENTORY.filter((item) => {
+      const filtered = inventoryItems.filter((item) => {
         const isDone = Boolean(checkedMap[item.code]);
         if (currentFilter === "checked") return isDone;
         if (currentFilter === "unchecked") return !isDone;
@@ -753,12 +871,12 @@
         row.className = "inv-item" + (rec ? " checked" : "") + (lastMatchedCode === item.code ? " just-matched" : "");
         row.innerHTML = `
           <div>
-            <div class="inv-code">${item.code}</div>
-            <div class="inv-name">${item.name}</div>
-            <div class="inv-meta">地點：${item.location} ｜ 保管人：${item.owner}</div>
+            <div class="inv-code">${escapeHtml(item.code)}</div>
+            <div class="inv-name">${escapeHtml(item.name)}</div>
+            <div class="inv-meta">地點：${escapeHtml(item.location)} ｜ 保管人：${escapeHtml(item.owner)}</div>
             ${
               rec
-                ? `<div class="inv-record">✔ 盤點時間：${rec.checkedAt}（方式：${rec.method}）</div>`
+                ? `<div class="inv-record">✔ 盤點時間：${escapeHtml(rec.checkedAt)}（方式：${escapeHtml(rec.method)}）</div>`
                 : ""
             }
           </div>
@@ -787,10 +905,10 @@
         row.className = "log-row";
         row.innerHTML = `
           <div>
-            <span class="log-code ${cls}">${log.code}</span>
-            <span> · ${log.detail}</span>
+            <span class="log-code ${cls}">${escapeHtml(log.code)}</span>
+            <span> · ${escapeHtml(log.detail)}</span>
           </div>
-          <div style="color:var(--muted);font-size:12px;">${log.method} ｜ ${log.time}</div>
+          <div style="color:var(--muted);font-size:12px;">${escapeHtml(log.method)} ｜ ${escapeHtml(log.time)}</div>
         `;
         logEl.appendChild(row);
       });
@@ -800,6 +918,46 @@
       renderStats();
       renderInventoryList();
       renderLogs();
+    }
+
+    // 自動套用 HD 解析度與連續自動對焦（避免 QR Code 需點螢幕才對焦）
+    async function applyOptimalCameraConstraints(forcePulse = false) {
+      if (!html5QrCode || !isCameraRunning) return;
+      try {
+        const caps = html5QrCode.getRunningTrackCapabilities ? html5QrCode.getRunningTrackCapabilities() : null;
+        const hasContinuous = caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous");
+        const hasSingleShot = caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("single-shot");
+
+        if (forcePulse && hasSingleShot) {
+          await html5QrCode.applyVideoConstraints({ advanced: [{ focusMode: "single-shot" }] });
+          await new Promise((r) => setTimeout(r, 250));
+        }
+
+        if (hasContinuous) {
+          try {
+            await html5QrCode.applyVideoConstraints({
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              advanced: [{ focusMode: "continuous" }]
+            });
+            return;
+          } catch {
+            // 若同時設定解析度不支援，降級只套用連續自動對焦
+            await html5QrCode.applyVideoConstraints({
+              advanced: [{ focusMode: "continuous" }]
+            });
+            return;
+          }
+        }
+
+        // 不支援 focusMode 時仍嘗試提升解析度
+        await html5QrCode.applyVideoConstraints({
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        });
+      } catch {
+        // 部分機型／瀏覽器不開放調整參數時安全略過
+      }
     }
 
     // 啟動相機掃描
@@ -834,7 +992,7 @@
         await html5QrCode.start(
           { facingMode: "environment" },
           {
-            fps: 10,
+            fps: 15,
             qrbox: (viewfinderWidth, viewfinderHeight) => {
               const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
               const size = Math.max(160, Math.floor(minEdge * 0.8));
@@ -865,7 +1023,11 @@
 
         isCameraRunning = true;
         document.getElementById("btn-start-camera").classList.add("hidden");
+        document.getElementById("btn-refocus-camera").classList.remove("hidden");
         document.getElementById("btn-stop-camera").classList.remove("hidden");
+
+        // 啟動後自動套用連續自動對焦與 HD 解析度
+        await applyOptimalCameraConstraints(false);
       } catch (err) {
         placeholder.classList.remove("hidden");
         showFeedback(
@@ -885,9 +1047,429 @@
       }
       isCameraRunning = false;
       document.getElementById("btn-start-camera").classList.remove("hidden");
+      document.getElementById("btn-refocus-camera").classList.add("hidden");
       document.getElementById("btn-stop-camera").classList.add("hidden");
       const reader = document.getElementById("reader");
       reader.innerHTML = `<div class="camera-placeholder" id="camera-placeholder">相機已關閉，可隨時點擊「開啟相機掃描」重新啟動。</div>`;
+    }
+
+    // ==================== 純原生檔案匯入與解析（零 CDN） ====================
+    function showImportStatus(type, msg) {
+      const el = document.getElementById("import-status");
+      el.className = "import-status " + type;
+      el.textContent = msg;
+    }
+
+    function normalizeRecord(raw) {
+      const code = String(raw.code ?? "").trim();
+      if (!code) return null;
+      return {
+        code,
+        name: String(raw.name ?? "").trim() || "匯入設備",
+        location: String(raw.location ?? "").trim() || "未指定",
+        owner: String(raw.owner ?? "").trim() || "未指定"
+      };
+    }
+
+    function deduplicateItems(items) {
+      const seen = new Set();
+      const result = [];
+      for (const item of items) {
+        const norm = normalizeRecord(item);
+        if (!norm) continue;
+        const key = norm.code.toUpperCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(norm);
+      }
+      return result;
+    }
+
+    function isHeaderRow(cols) {
+      if (!cols || cols.length === 0) return false;
+      const first = String(cols[0] ?? "").trim().toLowerCase();
+      return /^(設備編號|財產編號|資產編號|編號|條碼|code|id|asset_?no|barcode)$/.test(first);
+    }
+
+    function rowsToInventoryItems(rows) {
+      const items = [];
+      for (let i = 0; i < rows.length; i++) {
+        const cols = rows[i].map((c) => String(c ?? "").trim());
+        if (cols.every((c) => !c)) continue;
+        if (i === 0 && isHeaderRow(cols)) continue;
+        if (!cols[0]) continue;
+        items.push({
+          code: cols[0],
+          name: cols[1] || "匯入設備",
+          location: cols[2] || "未指定",
+          owner: cols[3] || "未指定"
+        });
+      }
+      return deduplicateItems(items);
+    }
+
+    function parseCsvLine(line, delimiter) {
+      if (delimiter === "\t") return line.split("\t").map((s) => s.trim());
+      const out = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"' && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            cur += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          out.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseDelimitedText(text, forceTab = false) {
+      const clean = text.replace(/^\uFEFF/, "");
+      const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const rows = lines.map((line) => {
+        const delimiter = forceTab || line.includes("\t") ? "\t" : ",";
+        return parseCsvLine(line, delimiter);
+      });
+      return rowsToInventoryItems(rows);
+    }
+
+    function pickField(obj, keys) {
+      if (!obj || typeof obj !== "object") return "";
+      const map = {};
+      for (const k of Object.keys(obj)) {
+        map[k.toLowerCase()] = obj[k];
+      }
+      for (const k of keys) {
+        const val = map[k.toLowerCase()];
+        if (val !== undefined && val !== null && String(val).trim() !== "") {
+          return String(val).trim();
+        }
+      }
+      return "";
+    }
+
+    function parseJsonText(text) {
+      const data = JSON.parse(text.replace(/^\uFEFF/, ""));
+      let arr = null;
+      if (Array.isArray(data)) {
+        arr = data;
+      } else if (data && typeof data === "object") {
+        arr = data.items || data.data || data.devices || data.list || data.records || null;
+      }
+      if (!Array.isArray(arr)) {
+        throw new Error("JSON 須為陣列，或包含 items / data / devices 陣列欄位");
+      }
+      const items = arr.map((entry) => {
+        if (typeof entry === "string" || typeof entry === "number") {
+          return { code: String(entry) };
+        }
+        return {
+          code: pickField(entry, ["code", "id", "assetno", "asset_no", "barcode", "設備編號", "財產編號", "編號"]),
+          name: pickField(entry, ["name", "devicename", "device_name", "title", "設備名稱", "名稱"]),
+          location: pickField(entry, ["location", "place", "room", "地點", "位置", "放置地點"]),
+          owner: pickField(entry, ["owner", "custodian", "user", "保管人", "負責人"])
+        };
+      });
+      return deduplicateItems(items);
+    }
+
+    function parseXmlText(text) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(text.replace(/^\uFEFF/, ""), "application/xml");
+      if (doc.querySelector("parsererror")) {
+        throw new Error("XML 格式語法錯誤，無法解析");
+      }
+      const candidateTags = ["item", "device", "row", "record", "asset", "equipment", "設備"];
+      let nodes = [];
+      for (const tag of candidateTags) {
+        const found = Array.from(doc.getElementsByTagName(tag));
+        if (found.length > 0) {
+          nodes = found;
+          break;
+        }
+      }
+      if (nodes.length === 0 && doc.documentElement) {
+        nodes = Array.from(doc.documentElement.children);
+      }
+
+      const getVal = (el, keys) => {
+        for (const k of keys) {
+          const attr = el.getAttribute(k);
+          if (attr && attr.trim()) return attr.trim();
+        }
+        for (const child of Array.from(el.children)) {
+          const tag = child.localName.toLowerCase();
+          if (keys.includes(tag) && child.textContent.trim()) {
+            return child.textContent.trim();
+          }
+        }
+        return "";
+      };
+
+      const items = nodes.map((el) => {
+        const code =
+          getVal(el, ["code", "id", "assetno", "asset_no", "barcode", "設備編號", "財產編號", "編號"]) ||
+          (el.children.length === 0 ? el.textContent.trim() : "");
+        return {
+          code,
+          name: getVal(el, ["name", "devicename", "device_name", "title", "設備名稱", "名稱"]),
+          location: getVal(el, ["location", "place", "room", "地點", "位置", "放置地點"]),
+          owner: getVal(el, ["owner", "custodian", "user", "保管人", "負責人"])
+        };
+      });
+      return deduplicateItems(items);
+    }
+
+    // 純原生 ZIP 讀取器（使用 Central Directory + DecompressionStream，支援 .xlsx / .ods / .docx）
+    async function extractZipTextEntries(arrayBuffer, wantedPaths) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("此瀏覽器不支援原生解壓縮（DecompressionStream），請改匯入 .csv / .txt / .json / .xml");
+      }
+      const bytes = new Uint8Array(arrayBuffer);
+      const view = new DataView(arrayBuffer);
+
+      // 搜尋 End of Central Directory (0x06054b50)
+      let eocdOffset = -1;
+      const minOffset = Math.max(0, bytes.length - 65557);
+      for (let i = bytes.length - 22; i >= minOffset; i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      if (eocdOffset < 0) {
+        throw new Error("檔案並非有效的壓縮格式（可能已損毀或受密碼保護）");
+      }
+
+      const cdSize = view.getUint32(eocdOffset + 12, true);
+      const cdOffset = view.getUint32(eocdOffset + 16, true);
+      const decoder = new TextDecoder("utf-8");
+      const result = {};
+
+      let ptr = cdOffset;
+      const cdEnd = cdOffset + cdSize;
+      while (ptr < cdEnd && ptr + 46 <= bytes.length) {
+        if (view.getUint32(ptr, true) !== 0x02014b50) break;
+        const method = view.getUint16(ptr + 10, true);
+        const compSize = view.getUint32(ptr + 20, true);
+        const nameLen = view.getUint16(ptr + 28, true);
+        const extraLen = view.getUint16(ptr + 30, true);
+        const commentLen = view.getUint16(ptr + 32, true);
+        const lfhOffset = view.getUint32(ptr + 42, true);
+        const entryName = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+        ptr += 46 + nameLen + extraLen + commentLen;
+
+        const matched = wantedPaths.some((p) => (p instanceof RegExp ? p.test(entryName) : entryName === p));
+        if (!matched) continue;
+
+        // 讀取 Local File Header 取得實際資料起點
+        const lfhNameLen = view.getUint16(lfhOffset + 26, true);
+        const lfhExtraLen = view.getUint16(lfhOffset + 28, true);
+        const dataStart = lfhOffset + 30 + lfhNameLen + lfhExtraLen;
+        const compressed = bytes.subarray(dataStart, dataStart + compSize);
+
+        if (method === 0) {
+          result[entryName] = decoder.decode(compressed);
+        } else if (method === 8) {
+          const ds = new DecompressionStream("deflate-raw");
+          const writer = ds.writable.getWriter();
+          writer.write(compressed);
+          writer.close();
+          const outBuf = await new Response(ds.readable).arrayBuffer();
+          result[entryName] = decoder.decode(outBuf);
+        }
+      }
+      return result;
+    }
+
+    function colLettersToIndex(ref) {
+      const letters = (ref || "").replace(/[0-9]/g, "").toUpperCase();
+      let idx = 0;
+      for (let i = 0; i < letters.length; i++) {
+        idx = idx * 26 + (letters.charCodeAt(i) - 64);
+      }
+      return Math.max(0, idx - 1);
+    }
+
+    async function parseXlsxFile(arrayBuffer) {
+      const entries = await extractZipTextEntries(arrayBuffer, [
+        "xl/sharedStrings.xml",
+        /^xl\/worksheets\/sheet\d+\.xml$/
+      ]);
+      const parser = new DOMParser();
+
+      const sharedStrings = [];
+      if (entries["xl/sharedStrings.xml"]) {
+        const ssDoc = parser.parseFromString(entries["xl/sharedStrings.xml"], "application/xml");
+        const siNodes = ssDoc.getElementsByTagName("si");
+        for (let i = 0; i < siNodes.length; i++) {
+          const tNodes = siNodes[i].getElementsByTagName("t");
+          let txt = "";
+          for (let j = 0; j < tNodes.length; j++) txt += tNodes[j].textContent || "";
+          sharedStrings.push(txt);
+        }
+      }
+
+      const sheetKey = Object.keys(entries)
+        .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k))
+        .sort()[0];
+      if (!sheetKey) throw new Error("找不到 .xlsx 工作表內容");
+
+      const sheetDoc = parser.parseFromString(entries[sheetKey], "application/xml");
+      const rowNodes = sheetDoc.getElementsByTagName("row");
+      const rows = [];
+      for (let r = 0; r < rowNodes.length; r++) {
+        const cNodes = rowNodes[r].getElementsByTagName("c");
+        const cols = [];
+        for (let c = 0; c < cNodes.length; c++) {
+          const cell = cNodes[c];
+          const ref = cell.getAttribute("r");
+          const colIdx = ref ? colLettersToIndex(ref) : c;
+          const type = cell.getAttribute("t");
+          let val = "";
+          if (type === "s") {
+            const vNode = cell.getElementsByTagName("v")[0];
+            val = vNode ? sharedStrings[Number(vNode.textContent)] ?? "" : "";
+          } else if (type === "inlineStr") {
+            const tNodes = cell.getElementsByTagName("t");
+            for (let j = 0; j < tNodes.length; j++) val += tNodes[j].textContent || "";
+          } else {
+            const vNode = cell.getElementsByTagName("v")[0];
+            val = vNode ? vNode.textContent || "" : "";
+          }
+          cols[colIdx] = val;
+        }
+        rows.push(cols);
+      }
+      return rowsToInventoryItems(rows);
+    }
+
+    async function parseOdsFile(arrayBuffer) {
+      const entries = await extractZipTextEntries(arrayBuffer, ["content.xml"]);
+      if (!entries["content.xml"]) throw new Error("找不到 .ods 的 content.xml");
+      const doc = new DOMParser().parseFromString(entries["content.xml"], "application/xml");
+      const table = doc.getElementsByTagNameNS("*", "table")[0];
+      if (!table) throw new Error("找不到 .ods 試算表內容");
+      const rowNodes = table.getElementsByTagNameNS("*", "table-row");
+      const rows = [];
+      for (let r = 0; r < rowNodes.length; r++) {
+        const cellNodes = rowNodes[r].getElementsByTagNameNS("*", "table-cell");
+        const cols = [];
+        for (let c = 0; c < cellNodes.length; c++) {
+          const cell = cellNodes[c];
+          const repeat = Math.min(Number(cell.getAttribute("table:number-columns-repeated") || 1), 20);
+          const text = (cell.textContent || "").trim();
+          for (let k = 0; k < repeat; k++) cols.push(text);
+        }
+        if (cols.some((v) => v)) rows.push(cols);
+      }
+      return rowsToInventoryItems(rows);
+    }
+
+    async function parseDocxFile(arrayBuffer) {
+      const entries = await extractZipTextEntries(arrayBuffer, ["word/document.xml"]);
+      if (!entries["word/document.xml"]) throw new Error("找不到 .docx 文件內容");
+      const doc = new DOMParser().parseFromString(entries["word/document.xml"], "application/xml");
+
+      const getNodeText = (node) => {
+        const tNodes = node.getElementsByTagNameNS("*", "t");
+        let txt = "";
+        for (let i = 0; i < tNodes.length; i++) txt += tNodes[i].textContent || "";
+        return txt.trim();
+      };
+
+      // 優先讀取 Word 表格
+      const trNodes = doc.getElementsByTagNameNS("*", "tr");
+      if (trNodes.length > 0) {
+        const rows = [];
+        for (let r = 0; r < trNodes.length; r++) {
+          const tcNodes = trNodes[r].getElementsByTagNameNS("*", "tc");
+          const cols = [];
+          for (let c = 0; c < tcNodes.length; c++) cols.push(getNodeText(tcNodes[c]));
+          rows.push(cols);
+        }
+        const tableItems = rowsToInventoryItems(rows);
+        if (tableItems.length > 0) return tableItems;
+      }
+
+      // 否則讀取段落文字
+      const pNodes = doc.getElementsByTagNameNS("*", "p");
+      const lines = [];
+      for (let i = 0; i < pNodes.length; i++) {
+        const line = getNodeText(pNodes[i]);
+        if (line) lines.push(line);
+      }
+      return parseDelimitedText(lines.join("\n"));
+    }
+
+    async function handleImportFile(file) {
+      if (!file) return;
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!ALLOWED_EXTENSIONS.includes(ext)) {
+        showImportStatus(
+          "err",
+          `❌ 不支援的檔案格式（.${ext || "未知"}）。僅允許：${ALLOWED_EXTENSIONS.map((e) => "." + e).join("、")}`
+        );
+        return;
+      }
+
+      if (ext === "doc") {
+        const sizeKb = (file.size / 1024).toFixed(1);
+        showImportStatus(
+          "warn",
+          `⚠ 檔案「${file.name}」（${sizeKb} KB）已通過格式驗證，但舊版二進位 .doc 無法於純前端直接解析內文；建議另存為 .docx、.xlsx、.csv 或 .txt 以自動載入清單。`
+        );
+        return;
+      }
+
+      try {
+        let parsed = [];
+        if (ext === "csv" || ext === "txt" || ext === "log") {
+          parsed = parseDelimitedText(await file.text(), false);
+        } else if (ext === "tsv") {
+          parsed = parseDelimitedText(await file.text(), true);
+        } else if (ext === "json") {
+          parsed = parseJsonText(await file.text());
+        } else if (ext === "xml") {
+          parsed = parseXmlText(await file.text());
+        } else if (ext === "xlsx") {
+          parsed = await parseXlsxFile(await file.arrayBuffer());
+        } else if (ext === "ods") {
+          parsed = await parseOdsFile(await file.arrayBuffer());
+        } else if (ext === "docx") {
+          parsed = await parseDocxFile(await file.arrayBuffer());
+        }
+
+        if (parsed.length === 0) {
+          showImportStatus("warn", `⚠ 檔案「${file.name}」解析完成，但未讀到任何有效的設備編號資料。`);
+          return;
+        }
+
+        inventoryItems = parsed;
+        inventorySource = `匯入檔案：${file.name}`;
+        checkedMap = {};
+        scanLogs = [];
+        saveState();
+        document.getElementById("feedback-banner").className = "feedback-banner";
+        renderAll();
+        showImportStatus("ok", `✅ 已成功匯入「${file.name}」，共載入 ${parsed.length} 筆待盤點設備（已重置盤點進度）。`);
+      } catch (err) {
+        showImportStatus("err", `❌ 匯入「${file.name}」失敗：${err && err.message ? err.message : err}`);
+      }
     }
 
     // 頁籤切換
@@ -923,7 +1505,30 @@
     });
 
     document.getElementById("btn-start-camera").addEventListener("click", startCamera);
+    document.getElementById("btn-refocus-camera").addEventListener("click", () => applyOptimalCameraConstraints(true));
     document.getElementById("btn-stop-camera").addEventListener("click", stopCamera);
+
+    // 匯入檔案與恢復預設清單
+    const importInput = document.getElementById("import-file-input");
+    document.getElementById("btn-import-file").addEventListener("click", () => {
+      importInput.value = "";
+      importInput.click();
+    });
+    importInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleImportFile(file);
+    });
+    document.getElementById("btn-restore-default").addEventListener("click", () => {
+      if (!confirm("確定要恢復為預設的 8 筆模擬盤點清單嗎？")) return;
+      inventoryItems = DEFAULT_INVENTORY.map((x) => ({ ...x }));
+      inventorySource = "預設模擬清單";
+      checkedMap = {};
+      scanLogs = [];
+      saveState();
+      document.getElementById("feedback-banner").className = "feedback-banner";
+      document.getElementById("import-status").className = "import-status";
+      renderAll();
+    });
 
     // 篩選按鈕
     document.querySelectorAll(".filter-btn").forEach((btn) => {
@@ -959,7 +1564,7 @@
     // 匯出 CSV（UTF-8 BOM 確保 Excel 開啟中文不亂碼）
     document.getElementById("btn-export-csv").addEventListener("click", () => {
       const headers = ["設備編號", "設備名稱", "地點", "保管人", "盤點狀態", "盤點時間", "盤點方式"];
-      const rows = INITIAL_INVENTORY.map((item) => {
+      const rows = inventoryItems.map((item) => {
         const rec = checkedMap[item.code];
         return [
           item.code,
