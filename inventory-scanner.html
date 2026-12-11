@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>設備盤點系統（手動輸入 / 手機相機掃描）</title>
+  <!-- 開源商用友善套件：html5-qrcode (Apache-2.0) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-soft: #263449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    header p {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--primary);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* HTTPS 警告條 */
+    .https-warning {
+      display: none;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-size: 13px;
+    }
+
+    /* 統計卡片 */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .stat-num {
+      font-size: 24px;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+
+    .stat-done { color: #4ade80; }
+    .stat-todo { color: #fbbf24; }
+    .stat-total { color: var(--primary); }
+
+    .progress-bar-wrap {
+      width: 100%;
+      height: 8px;
+      background: var(--panel);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), var(--success));
+      transition: width 0.25s ease;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    /* 模式切換 Tabs */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .tab-btn {
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--panel-soft);
+      color: var(--text);
+      transition: all 0.15s;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #082f49;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    /* 手動輸入區 */
+    .manual-form {
+      display: flex;
+      gap: 8px;
+    }
+
+    .manual-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+    }
+
+    .manual-form input:focus {
+      outline: 2px solid var(--primary);
+      border-color: transparent;
+    }
+
+    .manual-hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* 相機掃描區 */
+    .camera-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    #reader {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #020617;
+      border: 1px solid var(--border);
+    }
+
+    .camera-placeholder {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* 掃描結果即時回饋橫幅 */
+    .feedback-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .feedback-success {
+      display: block;
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.5);
+      color: #86efac;
+    }
+
+    .feedback-duplicate {
+      display: block;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+    }
+
+    .feedback-error {
+      display: block;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 篩選列 */
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .filter-btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    /* 盤點清單卡片化（手機友善無 X 軸滾輪） */
+    .inventory-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .inv-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .inv-item.checked {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.06);
+    }
+
+    .inv-item.just-matched {
+      animation: pulseMatch 1.2s ease;
+    }
+
+    @keyframes pulseMatch {
+      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(34, 197, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+    }
+
+    .inv-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .inv-name {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 2px 0;
+    }
+
+    .inv-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .inv-record {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #86efac;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .badge-done {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.4);
+    }
+
+    .badge-todo {
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+
+    /* 掃描歷程 */
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .log-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .log-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+    }
+
+    .log-ok { color: #4ade80; }
+    .log-dup { color: #fbbf24; }
+    .log-err { color: #f87171; }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .empty-text {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 16px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>設備盤點系統（模擬測試版）</h1>
+        <p>選擇手動輸入或開啟手機相機掃描條碼，系統會自動比對清單並記錄已盤點設備。</p>
+      </div>
+      <div class="header-actions">
+        <button id="btn-sound-toggle" class="btn-sm" title="切換提示音效">🔊 音效：開</button>
+        <a class="nav-link" href="./mock-device-codes.html">條碼模擬頁 &rarr;</a>
+      </div>
+    </header>
+
+    <div class="https-warning" id="https-warning">
+      ⚠ 偵測到目前並非 HTTPS 或 localhost 環境，手機瀏覽器可能會封鎖相機存取。建議上傳至 GitHub Pages（HTTPS）後再使用手機掃描。
+    </div>
+
+    <!-- 盤點進度統計 -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">應盤點總數</div>
+        <div class="stat-num stat-total" id="stat-total">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">已匹配盤點</div>
+        <div class="stat-num stat-done" id="stat-done">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">尚未盤點</div>
+        <div class="stat-num stat-todo" id="stat-todo">0</div>
+      </div>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill" id="progress-fill"></div>
+    </div>
+
+    <!-- 盤點輸入區塊（手動 / 手機掃描切換） -->
+    <section class="card">
+      <div class="mode-tabs">
+        <button type="button" class="tab-btn active" id="tab-manual">⌨ 手動輸入條碼</button>
+        <button type="button" class="tab-btn" id="tab-camera">📷 手機相機掃描</button>
+      </div>
+
+      <!-- 手動輸入面板 -->
+      <div id="panel-manual">
+        <form class="manual-form" id="manual-form">
+          <input
+            type="text"
+            id="manual-input"
+            placeholder="請輸入設備編號（例如 EQ-2026-0001）"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-primary">確認盤點</button>
+        </form>
+        <div class="manual-hint">
+          支援直接輸入後按 Enter 送出（亦相容外接 USB / 藍牙條碼槍），不分大小寫。
+        </div>
+      </div>
+
+      <!-- 相機掃描面板 -->
+      <div id="panel-camera" class="hidden">
+        <div class="camera-controls">
+          <button type="button" class="btn-primary" id="btn-start-camera">▶ 開啟相機掃描</button>
+          <button type="button" class="btn-danger hidden" id="btn-stop-camera">■ 關閉相機</button>
+        </div>
+        <div id="reader">
+          <div class="camera-placeholder" id="camera-placeholder">
+            點擊上方「開啟相機掃描」並允許瀏覽器使用鏡頭，對準 QR Code 或 Barcode 即可自動比對。
+          </div>
+        </div>
+      </div>
+
+      <!-- 即時比對結果提示 -->
+      <div id="feedback-banner" class="feedback-banner"></div>
+    </section>
+
+    <!-- 模擬盤點清單 -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">盤點清單明細</h2>
+        <div class="filter-group">
+          <button type="button" class="btn-sm filter-btn active" data-filter="all">全部</button>
+          <button type="button" class="btn-sm filter-btn" data-filter="checked">已盤點</button>
+          <button type="button" class="btn-sm filter-btn" data-filter="unchecked">未盤點</button>
+          <button type="button" class="btn-sm" id="btn-export-csv">匯出 CSV</button>
+          <button type="button" class="btn-sm btn-danger" id="btn-reset">重置盤點</button>
+        </div>
+      </div>
+      <div class="inventory-list" id="inventory-list"></div>
+    </section>
+
+    <!-- 掃描與輸入歷程紀錄 -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">掃描／輸入紀錄歷程</h2>
+        <button type="button" class="btn-sm" id="btn-clear-logs">清除歷程</button>
+      </div>
+      <div class="log-list" id="log-list">
+        <div class="empty-text">尚無掃描或輸入紀錄</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "demo_inventory_records_v1";
+    const LOG_STORAGE_KEY = "demo_inventory_logs_v1";
+
+    // 純虛構模擬盤點清單（與 mock-device-codes.html 對應）
+    const INITIAL_INVENTORY = [
+      { code: "EQ-2026-0001", name: "筆記型電腦 ThinkPad X1", location: "資訊室 A101", owner: "王小明" },
+      { code: "EQ-2026-0002", name: "27吋 4K 顯示器", location: "資訊室 A102", owner: "王小明" },
+      { code: "EQ-2026-0003", name: "雷射多功能事務機", location: "行政辦公室 B201", owner: "林美華" },
+      { code: "EQ-2026-0004", name: "高亮度投影機", location: "第一會議室 B205", owner: "陳志強" },
+      { code: "EQ-2026-0005", name: "條碼標籤列印機", location: "倉儲管理室 C103", owner: "張雅婷" },
+      { code: "EQ-2026-0006", name: "無線基地台 Wi-Fi 6", location: "機房走廊 C108", owner: "李國豪" },
+      { code: "EQ-2026-0007", name: "不斷電系統 UPS 3000VA", location: "主機房 D001", owner: "李國豪" },
+      { code: "EQ-2026-0008", name: "平板電腦 iPad Pro", location: "巡檢櫃檯 A105", owner: "林美華" }
+    ];
+
+    let checkedMap = loadJson(STORAGE_KEY, {});
+    let scanLogs = loadJson(LOG_STORAGE_KEY, []);
+    let currentFilter = "all";
+    let lastMatchedCode = null;
+    let soundEnabled = true;
+
+    // 相機相關狀態
+    let html5QrCode = null;
+    let isCameraRunning = false;
+    let lastScannedCode = "";
+    let lastScannedAt = 0;
+    const SCAN_COOLDOWN_MS = 2500;
+
+    // 檢查 HTTPS 環境
+    if (
+      location.protocol !== "https:" &&
+      location.hostname !== "localhost" &&
+      location.hostname !== "127.0.0.1"
+    ) {
+      document.getElementById("https-warning").style.display = "block";
+    }
+
+    function loadJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedMap));
+        localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(scanLogs.slice(0, 50)));
+      } catch {
+        // 忽略無痕模式儲存限制
+      }
+    }
+
+    function formatNow() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    // 使用原生 Web Audio API 產生提示音（免外部音檔）
+    function playBeep(type) {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === "success") {
+          osc.frequency.value = 1046;
+          gain.gain.value = 0.15;
+          osc.start();
+          osc.stop(ctx.currentTime + 0.12);
+        } else if (type === "duplicate") {
+          osc.frequency.value = 660;
+          gain.gain.value = 0.12;
+          osc.start();
+          osc.stop(ctx.currentTime + 0.16);
+        } else {
+          osc.frequency.value = 280;
+          osc.type = "sawtooth";
+          gain.gain.value = 0.12;
+          osc.start();
+          osc.stop(ctx.currentTime + 0.22);
+        }
+      } catch {
+        // 忽略瀏覽器音效限制
+      }
+    }
+
+    function showFeedback(type, message) {
+      const banner = document.getElementById("feedback-banner");
+      banner.className = "feedback-banner";
+      if (type === "success") banner.classList.add("feedback-success");
+      else if (type === "duplicate") banner.classList.add("feedback-duplicate");
+      else banner.classList.add("feedback-error");
+      banner.textContent = message;
+    }
+
+    // 核心比對與記錄邏輯
+    function processCode(rawCode, method) {
+      const code = String(rawCode || "").trim().toUpperCase();
+      if (!code) return;
+
+      const now = formatNow();
+      const matchedItem = INITIAL_INVENTORY.find((item) => item.code.toUpperCase() === code);
+
+      if (!matchedItem) {
+        playBeep("error");
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        showFeedback("error", `❌ 查無此設備編號：${code}（不在本次盤點清單內）`);
+        scanLogs.unshift({
+          time: now,
+          code,
+          method,
+          status: "error",
+          detail: "不在盤點清單內"
+        });
+      } else if (checkedMap[matchedItem.code]) {
+        playBeep("duplicate");
+        if (navigator.vibrate) navigator.vibrate(80);
+        const prev = checkedMap[matchedItem.code];
+        showFeedback(
+          "duplicate",
+          `⚠ 重複盤點：${matchedItem.code}（${matchedItem.name}）已於 ${prev.checkedAt} 完成盤點`
+        );
+        scanLogs.unshift({
+          time: now,
+          code: matchedItem.code,
+          method,
+          status: "duplicate",
+          detail: `重複掃描（${matchedItem.name}）`
+        });
+      } else {
+        // 匹配成功並記錄下來
+        checkedMap[matchedItem.code] = {
+          checkedAt: now,
+          method
+        };
+        lastMatchedCode = matchedItem.code;
+        playBeep("success");
+        if (navigator.vibrate) navigator.vibrate(60);
+        showFeedback(
+          "success",
+          `✅ 盤點成功：${matchedItem.code} — ${matchedItem.name}（${matchedItem.location}）`
+        );
+        scanLogs.unshift({
+          time: now,
+          code: matchedItem.code,
+          method,
+          status: "success",
+          detail: `匹配成功（${matchedItem.name}）`
+        });
+      }
+
+      saveState();
+      renderAll();
+    }
+
+    function renderStats() {
+      const total = INITIAL_INVENTORY.length;
+      const done = INITIAL_INVENTORY.filter((item) => Boolean(checkedMap[item.code])).length;
+      const todo = total - done;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+      document.getElementById("stat-total").textContent = total;
+      document.getElementById("stat-done").textContent = done;
+      document.getElementById("stat-todo").textContent = todo;
+      document.getElementById("progress-fill").style.width = `${pct}%`;
+    }
+
+    function renderInventoryList() {
+      const listEl = document.getElementById("inventory-list");
+      const filtered = INITIAL_INVENTORY.filter((item) => {
+        const isDone = Boolean(checkedMap[item.code]);
+        if (currentFilter === "checked") return isDone;
+        if (currentFilter === "unchecked") return !isDone;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="empty-text">此分類目前沒有設備資料</div>`;
+        return;
+      }
+
+      listEl.innerHTML = "";
+      filtered.forEach((item) => {
+        const rec = checkedMap[item.code];
+        const row = document.createElement("div");
+        row.className = "inv-item" + (rec ? " checked" : "") + (lastMatchedCode === item.code ? " just-matched" : "");
+        row.innerHTML = `
+          <div>
+            <div class="inv-code">${item.code}</div>
+            <div class="inv-name">${item.name}</div>
+            <div class="inv-meta">地點：${item.location} ｜ 保管人：${item.owner}</div>
+            ${
+              rec
+                ? `<div class="inv-record">✔ 盤點時間：${rec.checkedAt}（方式：${rec.method}）</div>`
+                : ""
+            }
+          </div>
+          <span class="badge ${rec ? "badge-done" : "badge-todo"}">
+            ${rec ? "已盤點" : "未盤點"}
+          </span>
+        `;
+        listEl.appendChild(row);
+      });
+
+      lastMatchedCode = null;
+    }
+
+    function renderLogs() {
+      const logEl = document.getElementById("log-list");
+      if (scanLogs.length === 0) {
+        logEl.innerHTML = `<div class="empty-text">尚無掃描或輸入紀錄</div>`;
+        return;
+      }
+
+      logEl.innerHTML = "";
+      scanLogs.forEach((log) => {
+        const cls =
+          log.status === "success" ? "log-ok" : log.status === "duplicate" ? "log-dup" : "log-err";
+        const row = document.createElement("div");
+        row.className = "log-row";
+        row.innerHTML = `
+          <div>
+            <span class="log-code ${cls}">${log.code}</span>
+            <span> · ${log.detail}</span>
+          </div>
+          <div style="color:var(--muted);font-size:12px;">${log.method} ｜ ${log.time}</div>
+        `;
+        logEl.appendChild(row);
+      });
+    }
+
+    function renderAll() {
+      renderStats();
+      renderInventoryList();
+      renderLogs();
+    }
+
+    // 啟動相機掃描
+    async function startCamera() {
+      if (isCameraRunning) return;
+      if (typeof Html5Qrcode === "undefined") {
+        showFeedback("error", "❌ 掃描元件載入失敗，請確認網路連線後重新整理頁面。");
+        return;
+      }
+
+      const placeholder = document.getElementById("camera-placeholder");
+      placeholder.classList.add("hidden");
+
+      try {
+        html5QrCode = new Html5Qrcode("reader", {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.ITF
+          ],
+          verbose: false
+        });
+
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: (viewfinderWidth, viewfinderHeight) => {
+              const w = Math.floor(Math.min(viewfinderWidth * 0.85, 320));
+              const h = Math.floor(Math.min(viewfinderHeight * 0.65, 220));
+              return { width: Math.max(w, 180), height: Math.max(h, 120) };
+            }
+          },
+          (decodedText) => {
+            const now = Date.now();
+            if (decodedText === lastScannedCode && now - lastScannedAt < SCAN_COOLDOWN_MS) {
+              return;
+            }
+            lastScannedCode = decodedText;
+            lastScannedAt = now;
+            processCode(decodedText, "相機掃描");
+          },
+          () => {
+            // 單影格未偵測到條碼屬正常現象，不需提示
+          }
+        );
+
+        isCameraRunning = true;
+        document.getElementById("btn-start-camera").classList.add("hidden");
+        document.getElementById("btn-stop-camera").classList.remove("hidden");
+      } catch (err) {
+        placeholder.classList.remove("hidden");
+        showFeedback(
+          "error",
+          `❌ 無法開啟相機：${err && err.message ? err.message : err}（請確認已允許相機權限並使用 HTTPS 開啟）`
+        );
+      }
+    }
+
+    async function stopCamera() {
+      if (!isCameraRunning || !html5QrCode) return;
+      try {
+        await html5QrCode.stop();
+        html5QrCode.clear();
+      } catch {
+        // 忽略停止例外
+      }
+      isCameraRunning = false;
+      document.getElementById("btn-start-camera").classList.remove("hidden");
+      document.getElementById("btn-stop-camera").classList.add("hidden");
+      const reader = document.getElementById("reader");
+      reader.innerHTML = `<div class="camera-placeholder" id="camera-placeholder">相機已關閉，可隨時點擊「開啟相機掃描」重新啟動。</div>`;
+    }
+
+    // 頁籤切換
+    const tabManual = document.getElementById("tab-manual");
+    const tabCamera = document.getElementById("tab-camera");
+    const panelManual = document.getElementById("panel-manual");
+    const panelCamera = document.getElementById("panel-camera");
+
+    tabManual.addEventListener("click", async () => {
+      await stopCamera();
+      tabManual.classList.add("active");
+      tabCamera.classList.remove("active");
+      panelManual.classList.remove("hidden");
+      panelCamera.classList.add("hidden");
+      document.getElementById("manual-input").focus();
+    });
+
+    tabCamera.addEventListener("click", () => {
+      tabCamera.classList.add("active");
+      tabManual.classList.remove("active");
+      panelCamera.classList.remove("hidden");
+      panelManual.classList.add("hidden");
+    });
+
+    // 手動輸入送出
+    document.getElementById("manual-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("manual-input");
+      if (!input.value.trim()) return;
+      processCode(input.value, "手動輸入");
+      input.value = "";
+      input.focus();
+    });
+
+    document.getElementById("btn-start-camera").addEventListener("click", startCamera);
+    document.getElementById("btn-stop-camera").addEventListener("click", stopCamera);
+
+    // 篩選按鈕
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderInventoryList();
+      });
+    });
+
+    // 音效開關
+    document.getElementById("btn-sound-toggle").addEventListener("click", (e) => {
+      soundEnabled = !soundEnabled;
+      e.target.textContent = soundEnabled ? "🔊 音效：開" : "🔇 音效：關";
+    });
+
+    // 重置盤點資料
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      if (!confirm("確定要清空所有已盤點紀錄，重新開始測試嗎？")) return;
+      checkedMap = {};
+      scanLogs = [];
+      saveState();
+      document.getElementById("feedback-banner").className = "feedback-banner";
+      renderAll();
+    });
+
+    document.getElementById("btn-clear-logs").addEventListener("click", () => {
+      scanLogs = [];
+      saveState();
+      renderLogs();
+    });
+
+    // 匯出 CSV（UTF-8 BOM 確保 Excel 開啟中文不亂碼）
+    document.getElementById("btn-export-csv").addEventListener("click", () => {
+      const headers = ["設備編號", "設備名稱", "地點", "保管人", "盤點狀態", "盤點時間", "盤點方式"];
+      const rows = INITIAL_INVENTORY.map((item) => {
+        const rec = checkedMap[item.code];
+        return [
+          item.code,
+          item.name,
+          item.location,
+          item.owner,
+          rec ? "已盤點" : "未盤點",
+          rec ? rec.checkedAt : "",
+          rec ? rec.method : ""
+        ];
+      });
+      const csv =
+        "\uFEFF" +
+        [headers, ...rows]
+          .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+          .join("\r\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `盤點結果_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // 初始渲染
+    renderAll();
+  </script>
+</body>
+</html>

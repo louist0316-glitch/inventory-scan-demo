@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模擬盤點設備條碼產生器（QR Code / Barcode）</title>
+  <!-- 開源商用友善套件：qrcode-generator (MIT) & JsBarcode (MIT) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-soft: #263449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    header p {
+      margin: 4px 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--primary);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+
+    .nav-link:hover {
+      background: var(--panel-soft);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .card-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 14px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .badge-valid {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.4);
+    }
+
+    .badge-invalid {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    .badge-custom {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--panel-soft);
+      color: var(--text);
+      transition: all 0.15s;
+    }
+
+    button:hover {
+      border-color: var(--primary);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #082f49;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn-active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .device-meta {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 14px;
+      font-size: 14px;
+    }
+
+    .meta-label {
+      color: var(--muted);
+      font-size: 12px;
+      display: block;
+    }
+
+    .meta-value {
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .code-value-big {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--primary);
+      font-size: 16px;
+    }
+
+    /* 強制純白高對比底色與足夠留白，確保手機鏡頭好對焦 */
+    .scan-stage {
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 12px;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      min-height: 320px;
+    }
+
+    .code-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+    }
+
+    .code-caption {
+      font-size: 13px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 10px;
+      letter-spacing: 0.04em;
+    }
+
+    #qr-container svg {
+      display: block;
+      width: 220px;
+      height: 220px;
+      max-width: 100%;
+    }
+
+    .stage-qr-only #qr-container svg {
+      width: 280px;
+      height: 280px;
+    }
+
+    #barcode-svg {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .divider {
+      width: 100%;
+      height: 1px;
+      background: #e2e8f0;
+    }
+
+    .custom-form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .custom-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .custom-form input:focus {
+      outline: 2px solid var(--primary);
+      border-color: transparent;
+    }
+
+    .device-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 460px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .device-item {
+      text-align: left;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .device-item.active {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .device-item-main {
+      min-width: 0;
+    }
+
+    .device-item-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--primary);
+    }
+
+    .device-item-name {
+      font-size: 13px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .device-item-loc {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hint-box {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .refresh-pill {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>模擬盤點設備條碼產生器</h1>
+        <p>在電腦螢幕開啟此頁，使用手機開啟「盤點系統」掃描 QR Code 或 Barcode 進行反覆測試。</p>
+      </div>
+      <a class="nav-link" href="./inventory-scanner.html">前往盤點系統頁 &rarr;</a>
+    </header>
+
+    <div class="layout">
+      <!-- 左側：條碼展示與刷新控制 -->
+      <section class="card">
+        <div class="card-title">
+          <span>當前模擬設備條碼</span>
+          <span class="refresh-pill" id="refresh-counter">已刷新：1 次</span>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn-primary" id="btn-random">🎲 隨機刷新下一筆</button>
+          <button id="btn-prev">⬅ 上一筆</button>
+          <button id="btn-next">下一筆 ➡</button>
+          <button id="btn-random-unknown">⚠ 隨機異常條碼</button>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn-active" data-mode="both">同時顯示</button>
+          <button data-mode="qr">僅 QR Code（大圖）</button>
+          <button data-mode="barcode">僅 Barcode（大圖）</button>
+        </div>
+
+        <div class="device-meta">
+          <div>
+            <span class="meta-label">設備編號（條碼內容）</span>
+            <span class="meta-value code-value-big" id="meta-code">-</span>
+          </div>
+          <div>
+            <span class="meta-label">盤點清單狀態</span>
+            <span id="meta-status-badge" class="badge badge-valid">清單內設備</span>
+          </div>
+          <div>
+            <span class="meta-label">設備名稱</span>
+            <span class="meta-value" id="meta-name">-</span>
+          </div>
+          <div>
+            <span class="meta-label">放置地點 / 保管人</span>
+            <span class="meta-value" id="meta-location">-</span>
+          </div>
+        </div>
+
+        <div class="scan-stage" id="scan-stage">
+          <div class="code-box" id="qr-block">
+            <div class="code-caption">QR CODE</div>
+            <div id="qr-container" aria-label="設備 QR Code"></div>
+          </div>
+          <div class="divider" id="code-divider"></div>
+          <div class="code-box" id="barcode-block">
+            <div class="code-caption">BARCODE（CODE-128）</div>
+            <svg id="barcode-svg" aria-label="設備一維條碼"></svg>
+          </div>
+        </div>
+
+        <div class="hint-box">
+          💡 <strong>掃描小技巧：</strong>若手機掃描一維條碼（Barcode）容易同時掃到上方 QR Code，請點擊上方「僅 Barcode（大圖）」或「僅 QR Code（大圖）」單獨放大顯示。
+        </div>
+      </section>
+
+      <!-- 右側：設備清單快選與自訂條碼 -->
+      <aside class="card">
+        <div class="card-title">
+          <span>快速切換模擬設備</span>
+          <span class="refresh-pill">共 10 筆測試碼</span>
+        </div>
+
+        <form class="custom-form" id="custom-form">
+          <input
+            type="text"
+            id="custom-code-input"
+            placeholder="輸入自訂條碼（限英數與 - _）"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-primary">產生</button>
+        </form>
+
+        <div class="device-list" id="device-list"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // 純虛構模擬資料（與 inventory-scanner.html 對應）
+    const MOCK_DEVICES = [
+      { code: "EQ-2026-0001", name: "筆記型電腦 ThinkPad X1", location: "資訊室 A101", owner: "王小明", inList: true },
+      { code: "EQ-2026-0002", name: "27吋 4K 顯示器", location: "資訊室 A102", owner: "王小明", inList: true },
+      { code: "EQ-2026-0003", name: "雷射多功能事務機", location: "行政辦公室 B201", owner: "林美華", inList: true },
+      { code: "EQ-2026-0004", name: "高亮度投影機", location: "第一會議室 B205", owner: "陳志強", inList: true },
+      { code: "EQ-2026-0005", name: "條碼標籤列印機", location: "倉儲管理室 C103", owner: "張雅婷", inList: true },
+      { code: "EQ-2026-0006", name: "無線基地台 Wi-Fi 6", location: "機房走廊 C108", owner: "李國豪", inList: true },
+      { code: "EQ-2026-0007", name: "不斷電系統 UPS 3000VA", location: "主機房 D001", owner: "李國豪", inList: true },
+      { code: "EQ-2026-0008", name: "平板電腦 iPad Pro", location: "巡檢櫃檯 A105", owner: "林美華", inList: true },
+      { code: "EQ-9999-X001", name: "未列管測試設備 A（異常測試）", location: "未知地點", owner: "無", inList: false },
+      { code: "EQ-9999-X002", name: "已報廢測試設備 B（異常測試）", location: "報廢暫存區", owner: "無", inList: false }
+    ];
+
+    let currentIndex = 0;
+    let currentItem = MOCK_DEVICES[0];
+    let displayMode = "both";
+    let refreshCount = 0;
+
+    const qrContainer = document.getElementById("qr-container");
+    const barcodeSvg = document.getElementById("barcode-svg");
+    const scanStage = document.getElementById("scan-stage");
+    const qrBlock = document.getElementById("qr-block");
+    const barcodeBlock = document.getElementById("barcode-block");
+    const codeDivider = document.getElementById("code-divider");
+    const deviceListEl = document.getElementById("device-list");
+    const refreshCounterEl = document.getElementById("refresh-counter");
+
+    function renderCodes(item) {
+      currentItem = item;
+      refreshCount += 1;
+      refreshCounterEl.textContent = `已刷新：${refreshCount} 次`;
+
+      // 更新資訊
+      document.getElementById("meta-code").textContent = item.code;
+      document.getElementById("meta-name").textContent = item.name;
+      document.getElementById("meta-location").textContent = `${item.location} / ${item.owner}`;
+
+      const badge = document.getElementById("meta-status-badge");
+      if (item.custom) {
+        badge.className = "badge badge-custom";
+        badge.textContent = "自訂條碼";
+      } else if (item.inList) {
+        badge.className = "badge badge-valid";
+        badge.textContent = "盤點清單內（可匹配）";
+      } else {
+        badge.className = "badge badge-invalid";
+        badge.textContent = "非清單內（測試異常）";
+      }
+
+      // 產生 QR Code (SVG)
+      try {
+        const qr = qrcode(0, "M");
+        qr.addData(item.code);
+        qr.make();
+        qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+      } catch (err) {
+        qrContainer.innerHTML = `<div style="color:#ef4444;font-size:13px;">QR Code 產生失敗：${err.message}</div>`;
+      }
+
+      // 產生 Code-128 Barcode (SVG)
+      try {
+        JsBarcode(barcodeSvg, item.code, {
+          format: "CODE128",
+          lineColor: "#000000",
+          background: "#ffffff",
+          width: displayMode === "barcode" ? 3 : 2.2,
+          height: displayMode === "barcode" ? 110 : 80,
+          displayValue: true,
+          fontSize: 18,
+          margin: 12
+        });
+      } catch (err) {
+        barcodeSvg.innerHTML = "";
+        alert("Barcode 僅支援標準 ASCII 字元（英數與符號），請確認自訂內容。");
+      }
+
+      renderDeviceList();
+    }
+
+    function applyDisplayMode(mode) {
+      displayMode = mode;
+      document.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.classList.toggle("btn-active", btn.dataset.mode === mode);
+      });
+
+      scanStage.classList.toggle("stage-qr-only", mode === "qr");
+      qrBlock.classList.toggle("hidden", mode === "barcode");
+      barcodeBlock.classList.toggle("hidden", mode === "qr");
+      codeDivider.classList.toggle("hidden", mode !== "both");
+
+      // 重新繪製以套用大圖尺寸
+      renderCodes(currentItem);
+    }
+
+    function renderDeviceList() {
+      deviceListEl.innerHTML = "";
+      MOCK_DEVICES.forEach((dev, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "device-item" + (!currentItem.custom && currentIndex === idx ? " active" : "");
+        btn.innerHTML = `
+          <div class="device-item-main">
+            <div class="device-item-code">${dev.code}</div>
+            <div class="device-item-name">${dev.name}</div>
+            <div class="device-item-loc">${dev.location} · ${dev.owner}</div>
+          </div>
+          <span class="badge ${dev.inList ? "badge-valid" : "badge-invalid"}">
+            ${dev.inList ? "清單內" : "非清單"}
+          </span>
+        `;
+        btn.addEventListener("click", () => {
+          currentIndex = idx;
+          renderCodes(dev);
+        });
+        deviceListEl.appendChild(btn);
+      });
+    }
+
+    // 隨機刷新（優先從清單內挑選且不與當前重複）
+    document.getElementById("btn-random").addEventListener("click", () => {
+      const validIndices = MOCK_DEVICES
+        .map((d, i) => (d.inList ? i : -1))
+        .filter((i) => i !== -1 && i !== currentIndex);
+      const nextIdx = validIndices[Math.floor(Math.random() * validIndices.length)];
+      currentIndex = nextIdx;
+      renderCodes(MOCK_DEVICES[currentIndex]);
+    });
+
+    document.getElementById("btn-prev").addEventListener("click", () => {
+      currentIndex = (currentIndex - 1 + MOCK_DEVICES.length) % MOCK_DEVICES.length;
+      renderCodes(MOCK_DEVICES[currentIndex]);
+    });
+
+    document.getElementById("btn-next").addEventListener("click", () => {
+      currentIndex = (currentIndex + 1) % MOCK_DEVICES.length;
+      renderCodes(MOCK_DEVICES[currentIndex]);
+    });
+
+    // 隨機產生一組不在清單內的異常條碼
+    document.getElementById("btn-random-unknown").addEventListener("click", () => {
+      const randNum = Math.floor(1000 + Math.random() * 9000);
+      renderCodes({
+        code: `UNLISTED-${randNum}`,
+        name: "隨機異常條碼（不在清單內）",
+        location: "未知地點",
+        owner: "無",
+        inList: false,
+        custom: true
+      });
+    });
+
+    document.querySelectorAll("[data-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => applyDisplayMode(btn.dataset.mode));
+    });
+
+    document.getElementById("custom-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("custom-code-input");
+      const val = input.value.trim();
+      if (!val) return;
+      const matched = MOCK_DEVICES.find((d) => d.code.toUpperCase() === val.toUpperCase());
+      if (matched) {
+        currentIndex = MOCK_DEVICES.indexOf(matched);
+        renderCodes(matched);
+      } else {
+        renderCodes({
+          code: val,
+          name: "自訂測試條碼",
+          location: "自訂輸入",
+          owner: "測試者",
+          inList: false,
+          custom: true
+        });
+      }
+    });
+
+    // 初始渲染
+    renderCodes(MOCK_DEVICES[0]);
+  </script>
+</body>
+</html>
