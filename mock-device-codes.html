@@ -236,16 +236,22 @@
       letter-spacing: 0.04em;
     }
 
+    #qr-container {
+      background: #ffffff;
+      padding: 12px;
+      border-radius: 8px;
+    }
+
     #qr-container svg {
       display: block;
-      width: 220px;
-      height: 220px;
+      width: 240px;
+      height: 240px;
       max-width: 100%;
     }
 
     .stage-qr-only #qr-container svg {
-      width: 280px;
-      height: 280px;
+      width: 290px;
+      height: 290px;
     }
 
     #barcode-svg {
@@ -493,12 +499,16 @@
         badge.textContent = "非清單內（測試異常）";
       }
 
-      // 產生 QR Code (SVG)
+      // 產生 QR Code (SVG，使用 L 容錯降低點陣密度並保留標準 4 格靜區)
       try {
-        const qr = qrcode(0, "M");
+        const qr = qrcode(0, "L");
         qr.addData(item.code);
         qr.make();
-        qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+        qrContainer.innerHTML = qr.createSvgTag({
+          cellSize: 6,
+          margin: 24,
+          scalable: true
+        });
       } catch (err) {
         qrContainer.innerHTML = `<div style="color:#ef4444;font-size:13px;">QR Code 產生失敗：${err.message}</div>`;
       }
